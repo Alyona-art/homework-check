@@ -41,6 +41,9 @@ input,select{width:100%;padding:11px 12px;border:1px solid var(--bd);border-radi
 .list-item b{font-size:16px}
 .list-item small{color:var(--mu);display:block;margin-top:2px}
 .list-item.done{background:var(--ok2);border-color:#b9dccc}
+.list-item .grades-status{color:var(--ok);font-weight:700}
+.grades-check{display:flex;align-items:center;gap:12px;min-height:48px;cursor:pointer}
+.grades-check input{width:22px;height:22px;min-height:22px;margin:0;flex:none;accent-color:var(--ok)}
 .badge{flex:0 0 auto;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px}
 .badge.ok{background:#c8e6d8;color:var(--ok)}
 .badge.todo{background:#eef1f4;color:var(--mu)}
@@ -69,7 +72,9 @@ input,select{width:100%;padding:11px 12px;border:1px solid var(--bd);border-radi
 .matrix th,.matrix td{border:1px solid var(--bd);padding:6px 10px;text-align:center;min-width:48px}
 .matrix th{background:#f0f3f6;position:sticky;top:0;z-index:1}
 .matrix th.sticky,.matrix td.sticky{position:sticky;left:0;background:#f0f3f6;z-index:2;min-width:52px;font-weight:700}
-.matrix th.name{min-width:110px;max-width:140px;white-space:normal;font-size:13px;line-height:1.25;vertical-align:bottom;word-break:break-word}
+.matrix th.name{min-width:44px;width:44px;max-width:52px;height:150px;padding:6px 4px;font-size:13px;line-height:1.25;vertical-align:bottom;white-space:nowrap}
+.matrix th.name .vertical-name{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg)}
+.matrix th.name .variant{display:block;font-size:11px}
 .matrix th.tot,.matrix td.tot{min-width:56px;font-weight:700;background:#eef1f4}
 .matrix tr.totals td,.matrix tr.totals th{background:#eef1f4;font-weight:700}
 .matrix td.match{background:var(--ok2)}
@@ -92,5 +97,5 @@ dialog h3{margin:0 0 10px;font-size:18px}
 #toast.on{opacity:1}
 @media (max-width:600px){
   .matrix{font-size:12px}
-  .matrix th.name{min-width:88px;max-width:120px;font-size:12px}
+  .matrix th.name{min-width:44px;width:44px;max-width:52px;font-size:12px}
 }

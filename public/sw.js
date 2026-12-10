@@ -1,4 +1,4 @@
-const CACHE = 'homework-check-v3';
+const CACHE = 'homework-check-v4';
 const APP_SHELL = [
   '/',
   '/teacher',

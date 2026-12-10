@@ -4,6 +4,8 @@
 
 Работа без назначенных классов остаётся у учителя и не видна ученикам. При запуске приложение не назначает такие работы автоматически. Ранее существовавшие связи `work_classes` сохраняются без изменений.
 
+Внутри работы учитель может поставить или снять галочку «Оценки выставлены». Отметка общая для всей работы (для всех назначенных классов), сохраняется в базе и выделяет карточку работы в списке учителя светло-зелёным с подписью «Оценки выставлены». На сдачу работ учениками отметка не влияет. При следующем запуске обновлённого сервера нужное поле добавится в существующую базу автоматически; у прежних работ галочка по умолчанию снята.
+
 ## Ссылки (продакшен)
 
 - Учителя: https://homework-check.shkola-krasnogorskaya.ru/teacher
@@ -38,7 +40,9 @@ tar czf /tmp/homework-check.tgz --exclude node_modules --exclude data --exclude 
 scp /tmp/homework-check.tgz root@195.133.199.57:/tmp/
 ```
 
-### На сервере — первый раз
+### На сервере — первая загрузка кода
+
+На текущем VPS приложение запускается службой `homework-check.service` через systemd.
 
 ```bash
 mkdir -p /opt/homework-check && cd /opt/homework-check
@@ -47,7 +51,6 @@ npm install
 cp .env.example .env
 nano .env   # TEACHER_CODE, SECRET, PORT=3001
 
-set -a && source .env && set +a
 systemctl restart homework-check.service
 ```
 
@@ -79,8 +82,6 @@ tar xzf /tmp/homework-check.tgz
 systemctl restart homework-check.service
 systemctl status homework-check.service --no-pager
 curl -fsS http://127.0.0.1:3001/api/portal
-set -a && source .env && set +a
-nohup node server.js > /tmp/homework-check.log 2>&1 &
 exit
 ```
 

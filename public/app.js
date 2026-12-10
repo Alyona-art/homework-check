@@ -372,11 +372,12 @@ async function renderTeacherHome() {
     return;
   }
   list.innerHTML = works.map((w) => `
-    <button type="button" class="list-item" data-id="${w.id}">
+    <button type="button" class="list-item${w.grades_entered ? ' done' : ''}" data-id="${w.id}">
       <div style="flex:1;text-align:left">
         <b>${esc(w.title)}</b>
         <small>${fmtDate(w.date)} · ${esc(w.class_names || '—')} · заданий ${w.task_count}
           · вар. ${w.variant_count} · сдач ${w.submissions} · ответов ${w.keyed_variants}/${w.variant_count}</small>
+        ${w.grades_entered ? '<small class="grades-status">✓ Оценки выставлены</small>' : ''}
       </div>
     </button>`).join('');
   list.onclick = (e) => {
@@ -467,6 +468,10 @@ async function renderTeacherWork() {
     <div class="stack">
       <button type="button" id="toKey">Заполнить ответы</button>
       <button type="button" id="toMatrix" class="sec">Результаты</button>
+      <label class="card grades-check" style="margin:0">
+        <input type="checkbox" id="gradesEntered" ${w.grades_entered ? 'checked' : ''}>
+        <span>Оценки выставлены</span>
+      </label>
       <div class="card" style="margin:0">
         <label class="lbl">Назначенные классы</label>
         <div class="chip-row" id="assignedClasses">
@@ -489,6 +494,25 @@ async function renderTeacherWork() {
     S.matrixClassId = null;
     S.view = 'matrix';
     render();
+  };
+  const gradesEntered = document.getElementById('gradesEntered');
+  gradesEntered.onchange = async () => {
+    const previous = !!w.grades_entered;
+    gradesEntered.disabled = true;
+    try {
+      const result = await api('/works/' + w.id + '/grades', {
+        method: 'PUT',
+        body: JSON.stringify({ grades_entered: gradesEntered.checked }),
+      });
+      w.grades_entered = result.grades_entered;
+      gradesEntered.checked = result.grades_entered;
+      toast(result.grades_entered ? 'Отметка сохранена' : 'Отметка снята');
+    } catch (e) {
+      gradesEntered.checked = previous;
+      toast(e.message);
+    } finally {
+      gradesEntered.disabled = false;
+    }
   };
   const classSearch = document.getElementById('classSearch');
   const classSuggest = document.getElementById('classSuggest');
@@ -701,9 +725,8 @@ function downloadMatrixExcel(w, classResults, allClasses = false) {
     while (n >= 0) { s = String.fromCharCode(65 + (n % 26)) + s; n = Math.floor(n / 26) - 1; }
     return s;
   };
-  // 0 default, 1 header/tot, 2 match, 3 mismatch, 4 missed, 5 blank
+  // 0 default, 1 header/tot, 2 match, 3 mismatch, 4 missed, 5 blank, 6 vertical name
   const styleOf = { match: 2, mismatch: 3, missed: 4, blank: 5, unchecked: 5 };
-  const totCol = w.task_count + 1;
   const inline = (ref, text, style) => {
     if (text === '' || text == null) return `<c r="${ref}" s="${style}"/>`;
     if (typeof text === 'number') return `<c r="${ref}" s="${style}"><v>${text}</v></c>`;
@@ -714,45 +737,47 @@ function downloadMatrixExcel(w, classResults, allClasses = false) {
   };
 
   const buildSheet = (cols) => {
-  const { perChild, perTask } = matrixTotals(w, cols);
-  const sheetRows = [];
-  {
-    let cells = inline('A1', 'Фамилия', 1);
-    for (let n = 1; n <= w.task_count; n++) cells += inline(colLetter(n) + '1', `Задание ${n}`, 1);
-    cells += inline(colLetter(totCol) + '1', 'Верно', 1);
-    sheetRows.push(`<row r="1">${cells}</row>`);
-  }
-  cols.forEach((col, i) => {
-    const r = i + 2;
-    let cells = inline(`A${r}`, col.name, 1);
-    for (let n = 1; n <= w.task_count; n++) {
-      const ref = colLetter(n) + r;
-      if (!col.cells) cells += inline(ref, '', 5);
-      else {
-        const cell = col.cells[n - 1];
-        const text = cell.student != null ? cell.student : (cell.status === 'missed' ? '—' : '');
-        cells += inline(ref, text, styleOf[cell.status] || 5);
-      }
-    }
-    cells += inline(colLetter(totCol) + r, perChild[i] == null ? '' : perChild[i], 1);
-    sheetRows.push(`<row r="${r}">${cells}</row>`);
-  });
-  {
-    const r = cols.length + 2;
-    let cells = inline(`A${r}`, 'Итого верно', 1);
-    perTask.forEach((total, i) => {
-      cells += inline(colLetter(i + 1) + r, total, 1);
+    const { perChild, perTask } = matrixTotals(w, cols);
+    const totalCol = cols.length + 1;
+    const sheetRows = [];
+    let header = inline('A1', '№', 1);
+    cols.forEach((col, i) => {
+      header += inline(colLetter(i + 1) + '1',
+        col.name + (col.variant ? ` (в${col.variant})` : ''), 6);
     });
-    cells += inline(colLetter(totCol) + r, '', 1);
-    sheetRows.push(`<row r="${r}">${cells}</row>`);
-  }
+    header += inline(colLetter(totalCol) + '1', 'Верно', 1);
+    sheetRows.push(`<row r="1" ht="150" customHeight="1">${header}</row>`);
 
-  const colXml = [`<col min="1" max="1" width="24" customWidth="1"/>`]
-    .concat(Array.from({ length: w.task_count }, (_, i) => `<col min="${i + 2}" max="${i + 2}" width="12" customWidth="1"/>`))
-    .concat([`<col min="${totCol + 1}" max="${totCol + 1}" width="10" customWidth="1"/>`])
-    .join('');
+    for (let n = 1; n <= w.task_count; n++) {
+      const r = n + 1;
+      let cells = inline(`A${r}`, n, 1);
+      cols.forEach((col, i) => {
+        const ref = colLetter(i + 1) + r;
+        if (!col.cells) cells += inline(ref, '', 5);
+        else {
+          const cell = col.cells[n - 1];
+          const answer = cell.student != null ? cell.student : (cell.status === 'missed' ? '—' : '');
+          cells += inline(ref, answer, styleOf[cell.status] || 5);
+        }
+      });
+      cells += inline(colLetter(totalCol) + r, perTask[n - 1], 1);
+      sheetRows.push(`<row r="${r}">${cells}</row>`);
+    }
 
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    const totalRow = w.task_count + 2;
+    let totals = inline(`A${totalRow}`, 'Итого', 1);
+    perChild.forEach((total, i) => {
+      totals += inline(colLetter(i + 1) + totalRow, total == null ? '' : total, 1);
+    });
+    totals += inline(colLetter(totalCol) + totalRow, '', 1);
+    sheetRows.push(`<row r="${totalRow}">${totals}</row>`);
+
+    const colXml = [`<col min="1" max="1" width="14" customWidth="1"/>`]
+      .concat(cols.map((_, i) => `<col min="${i + 2}" max="${i + 2}" width="12" customWidth="1"/>`))
+      .concat([`<col min="${totalCol + 1}" max="${totalCol + 1}" width="10" customWidth="1"/>`])
+      .join('');
+
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <cols>${colXml}</cols>
   <sheetData>${sheetRows.join('')}</sheetData>
@@ -778,14 +803,19 @@ function downloadMatrixExcel(w, classResults, allClasses = false) {
     <border/>
     <border>${thin}</border>
   </borders>
-  <cellXfs count="6">
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" applyBorder="1"/>
-    <xf numFmtId="0" fontId="1" fillId="0" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" wrapText="1"/></xf>
-    <xf numFmtId="0" fontId="0" fillId="2" borderId="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
-    <xf numFmtId="0" fontId="0" fillId="3" borderId="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
-    <xf numFmtId="0" fontId="0" fillId="4" borderId="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
-    <xf numFmtId="0" fontId="0" fillId="5" borderId="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+  <cellStyleXfs count="1">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+  </cellStyleXfs>
+  <cellXfs count="7">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="2" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="5" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="bottom" textRotation="90"/></xf>
   </cellXfs>
+  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
 
   const usedSheetNames = new Set();
@@ -889,8 +919,8 @@ async function renderMatrix() {
     <div class="matrix-wrap">
       <table class="matrix">
         <thead><tr><th class="sticky">№</th>
-          ${cols.map((c) => `<th class="name">${esc(c.name)}${
-            c.variant ? `<br><span class="mu">в${c.variant}</span>` : ''
+          ${cols.map((c) => `<th class="name"><span class="vertical-name">${esc(c.name)}</span>${
+            c.variant ? `<span class="mu variant">в${c.variant}</span>` : ''
           }</th>`).join('')}
           <th class="tot">Верно</th>
         </tr></thead>

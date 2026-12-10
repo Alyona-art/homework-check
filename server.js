@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS works(
   date TEXT NOT NULL,
   task_count INTEGER NOT NULL CHECK(task_count >= 1 AND task_count <= 50),
   variant_count INTEGER NOT NULL DEFAULT 2 CHECK(variant_count >= 1 AND variant_count <= 10),
+  grades_entered INTEGER NOT NULL DEFAULT 0 CHECK(grades_entered IN (0, 1)),
   created_by TEXT,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS work_classes(
@@ -60,6 +61,10 @@ CREATE TABLE IF NOT EXISTS answers(
 `);
 
 (function migrate() {
+  const workCols = db.prepare('PRAGMA table_info(works)').all();
+  if (!workCols.some((c) => c.name === 'grades_entered')) {
+    db.exec('ALTER TABLE works ADD COLUMN grades_entered INTEGER NOT NULL DEFAULT 0 CHECK(grades_entered IN (0, 1))');
+  }
   const childCols = db.prepare('PRAGMA table_info(children)').all();
   const hasClassId = childCols.some((c) => c.name === 'class_id');
   if (!hasClassId) {
@@ -423,6 +428,17 @@ app.put('/api/works/:id/classes', teacherOnly, (req, res) => {
     for (const id of nextIds) if (!previousIds.has(id)) ins.run(work.id, id);
   });
   res.json({ ok: true });
+});
+
+app.put('/api/works/:id/grades', teacherOnly, (req, res) => {
+  const work = getWork(req.params.id);
+  if (!work) return res.status(404).json({ error: 'Работа не найдена' });
+  const gradesEntered = req.body?.grades_entered;
+  if (typeof gradesEntered !== 'boolean') {
+    return res.status(400).json({ error: 'Укажите, выставлены ли оценки' });
+  }
+  db.prepare('UPDATE works SET grades_entered=? WHERE id=?').run(Number(gradesEntered), work.id);
+  res.json({ grades_entered: gradesEntered });
 });
 
 app.delete('/api/works/:id', teacherOnly, (req, res) => {
