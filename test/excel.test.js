@@ -50,9 +50,11 @@ test('active class export has one sheet and task totals', async () => {
   const sheet = files.get('xl/worksheets/sheet1.xml');
   assert.match(sheet, /Иванова/);
   assert.doesNotMatch(sheet, /Петров/);
-  assert.match(sheet, /Итого верно/);
-  assert.match(sheet, /<c r="B3" s="1"><v>1<\/v><\/c>/);
+  assert.match(sheet, /<c r="C1"[^>]*><is><t>Верно<\/t>/);
+  assert.match(sheet, /<c r="C2" s="1"><v>1<\/v><\/c>/);
   assert.match(sheet, /<c r="C3" s="1"><v>1<\/v><\/c>/);
+  assert.match(sheet, /<c r="A4"[^>]*><is><t>Итого<\/t>/);
+  assert.match(sheet, /<c r="B4" s="1"><v>2<\/v><\/c>/);
 });
 
 test('all-class export has isolated sheets named for their classes', async () => {
@@ -64,9 +66,12 @@ test('all-class export has isolated sheets named for their classes', async () =>
   assert.match(files.get('xl/_rels/workbook.xml.rels'), /worksheets\/sheet2\.xml/);
   assert.match(files.get('xl/worksheets/sheet1.xml'), /Иванова/);
   assert.doesNotMatch(files.get('xl/worksheets/sheet1.xml'), /Петров/);
-  assert.match(files.get('xl/worksheets/sheet2.xml'), /Петров/);
-  assert.doesNotMatch(files.get('xl/worksheets/sheet2.xml'), /Иванова/);
-  assert.match(files.get('xl/worksheets/sheet2.xml'), /Итого верно/);
+  const second = files.get('xl/worksheets/sheet2.xml');
+  assert.match(second, /Петров/);
+  assert.doesNotMatch(second, /Иванова/);
+  assert.match(second, /<c r="C2" s="1"><v>0<\/v><\/c>/);
+  assert.match(second, /<c r="C3" s="1"><v>1<\/v><\/c>/);
+  assert.match(second, /<c r="B4" s="1"><v>1<\/v><\/c>/);
 });
 
 test('Excel sheet names are valid and unique after cleaning and truncation', async () => {
