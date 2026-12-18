@@ -469,6 +469,7 @@ async function renderTeacherWork() {
     <div class="stack">
       <button type="button" id="toKey">Заполнить ответы</button>
       <button type="button" id="toMatrix" class="sec">Результаты</button>
+      <button type="button" id="toCopy" class="sec">Выдать повторно</button>
       <label class="card grades-check" style="margin:0">
         <input type="checkbox" id="gradesEntered" ${w.grades_entered ? 'checked' : ''}>
         <span>Оценки выставлены</span>
@@ -491,6 +492,7 @@ async function renderTeacherWork() {
   </div>`;
   bindChrome(() => { S.view = 'home'; render(); });
   document.getElementById('toKey').onclick = () => { S.view = 'key'; render(); };
+  document.getElementById('toCopy').onclick = () => renderWorkCopy(w, classes);
   document.getElementById('toMatrix').onclick = () => {
     S.matrixClassId = null;
     S.matrixSort = 'name';
@@ -587,6 +589,52 @@ async function renderTeacherWork() {
     S.workId = null; S.view = 'home';
     toast('Удалено');
     render();
+  };
+}
+
+function renderWorkCopy(w, classes) {
+  $app.innerHTML = `<div class="wrap">${topbar('Выдать повторно', true)}
+    <form id="copyWork" class="card">
+      <p class="mu">В новую работу войдут все варианты и сохранённые правильные ответы. Черновики, ответы учеников и отметка «Оценки выставлены» не переносятся.</p>
+      <label class="lbl" for="copyTitle">Название</label>
+      <input id="copyTitle" name="title" value="${esc(w.title)}" maxlength="80" required>
+      <label class="lbl" for="copyDate" style="margin-top:8px">Дата</label>
+      <input id="copyDate" name="date" type="date" value="${todayStr()}" required>
+      <div class="lbl" style="margin-top:8px">Классы</div>
+      ${classes.length ? classChoices(classes, new Set(), 'class_ids') : '<p class="mu">Сначала создайте класс</p>'}
+      <div class="row" style="margin-top:12px">
+        <button type="button" class="sec" id="cancelCopy">Отмена</button>
+        <button type="submit" ${classes.length ? '' : 'disabled'}>Создать и выдать</button>
+      </div>
+    </form>
+  </div>`;
+  const back = () => { S.view = 'work'; render(); };
+  bindChrome(back);
+  document.getElementById('cancelCopy').onclick = back;
+  const form = document.getElementById('copyWork');
+  const submit = form.querySelector('[type="submit"]');
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const fields = new FormData(form);
+    const class_ids = fields.getAll('class_ids').map(Number);
+    if (!class_ids.length) return toast('Выберите класс');
+    submit.disabled = true;
+    try {
+      const { id } = await api('/works/' + w.id + '/copy', {
+        method: 'POST',
+        body: JSON.stringify({ title: fields.get('title'), date: fields.get('date'), class_ids }),
+      });
+      if (!form.isConnected) return;
+      S.workId = id;
+      S.variant = 1;
+      S.view = 'work';
+      await render();
+      toast('Новая работа выдана');
+    } catch (e) {
+      submit.disabled = false;
+      toast(e.message);
+    }
   };
 }
 

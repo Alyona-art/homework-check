@@ -99,6 +99,30 @@ test('shared work assignments, submissions, results, and restart', async () => {
     await api('PUT', `/works/${work}/keys`, teacher, { variant: 2, answers: { 1: '42' } });
     await api('PUT', `/works/${work}/submit`, aliceToken,
       { variant: 2, answers: { 1: '42' } }, 409);
+
+    await api('PUT', `/works/${work}/grades`, teacher, { grades_entered: true });
+    const copyUrl = `/works/${work}/copy`;
+    const issue = { title: 'Повторная', date: '2026-12-01', class_ids: [a, c] };
+    await api('POST', copyUrl, aliceToken, issue, 403);
+    await api('POST', copyUrl, teacher, { ...issue, class_ids: [] }, 400);
+    const copyId = (await api('POST', copyUrl, teacher, issue)).id;
+    assert.notEqual(copyId, work);
+    const copy = await api('GET', `/works/${copyId}`, teacher);
+    assert.equal(copy.work.title, issue.title);
+    assert.equal(copy.work.date, issue.date);
+    assert.equal(copy.work.grades_entered, 0);
+    assert.equal(copy.work.task_count, 2);
+    assert.equal(copy.work.variant_count, 2);
+    assert.deepEqual(copy.classes.map((x) => x.id).sort(), [a, c]);
+    assert.deepEqual(copy.keys, { 1: { 1: 'да', 2: '7' }, 2: { 1: '42' } });
+    assert.equal((await api('GET', `/works/${copyId}/mine`, aliceToken)).submission, null);
+    await api('GET', `/works/${copyId}`, bobToken, undefined, 403);
+    await api('PUT', `/works/${copyId}/submit`, aliceToken, { variant: 2, answers: { 1: '42' } });
+    await api('PUT', `/works/${copyId}/keys`, teacher, { variant: 1, answers: { 1: 'другое' } });
+    const original = await api('GET', `/works/${work}`, teacher);
+    assert.equal(original.work.grades_entered, 1);
+    assert.deepEqual(original.keys[1], { 1: 'да', 2: '7' });
+
     let matrixA = await api('GET', `/works/${work}/matrix?class_id=${a}`, teacher);
     let matrixB = await api('GET', `/works/${work}/matrix?class_id=${b}`, teacher);
     assert.deepEqual(matrixA.columns.map((x) => x.child_id), [alice]);

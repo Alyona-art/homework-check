@@ -393,11 +393,13 @@ app.get('/api/works', (req, res) => {
   res.json(rows);
 });
 
-app.post('/api/works', teacherOnly, (req, res) => {
+app.post(['/api/works', '/api/works/:id/copy'], teacherOnly, (req, res) => {
+  const source = req.params.id ? getWork(req.params.id) : null;
+  if (req.params.id && !source) return res.status(404).json({ error: 'Работа не найдена' });
   const title = clean(req.body?.title);
   const date = validDate(req.body?.date) ? req.body.date : '';
-  const taskCount = parseInt(req.body?.task_count, 10);
-  const variantCount = Number(req.body?.variant_count ?? 2);
+  const taskCount = source?.task_count ?? parseInt(req.body?.task_count, 10);
+  const variantCount = source?.variant_count ?? Number(req.body?.variant_count ?? 2);
   let classIds = req.body?.class_ids;
   if (!Array.isArray(classIds)) classIds = req.body?.class_id != null ? [req.body.class_id] : [];
   classIds = [...new Set(classIds.map((x) => parseInt(x, 10)).filter((n) => Number.isFinite(n)))];
@@ -423,6 +425,12 @@ app.post('/api/works', teacherOnly, (req, res) => {
     workId = Number(r.lastInsertRowid);
     const ins = db.prepare('INSERT INTO work_classes(work_id,class_id) VALUES(?,?)');
     for (const id of classIds) ins.run(workId, id);
+    if (source) {
+      db.prepare(`
+        INSERT INTO keys(work_id,variant,task_no,answer)
+        SELECT ?,variant,task_no,answer FROM keys WHERE work_id=?
+      `).run(workId, source.id);
+    }
   });
   res.json({ id: workId });
 });
