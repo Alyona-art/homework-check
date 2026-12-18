@@ -1,4 +1,5 @@
 const $app = document.getElementById('app');
+const MAX_VARIANTS = 30;
 const pad = (n) => String(n).padStart(2, '0');
 const todayStr = () => {
   const d = new Date();
@@ -303,7 +304,7 @@ async function renderTeacherHome() {
       <div class="row" style="margin-top:8px">
         <div><label class="lbl">Дата</label><input id="date" type="date" value="${todayStr()}"></div>
         <div><label class="lbl">Заданий</label><input id="tasks" type="number" min="1" max="50" value="19"></div>
-        <div><label class="lbl">Вариантов</label><input id="vars" type="number" min="1" max="30" value="2"></div>
+        <div><label class="lbl">Вариантов</label><input id="vars" type="number" min="1" max="${MAX_VARIANTS}" value="2"></div>
       </div>
       <label class="lbl" style="margin-top:8px">Классы</label>
       ${classes.length
@@ -605,6 +606,9 @@ async function renderKey() {
         ${Array.from({ length: w.variant_count }, (_, i) => i + 1).map((v) =>
           `<button type="button" data-v="${v}" class="${v === variant ? 'on' : ''}">Вариант ${v}</button>`
         ).join('')}
+        ${w.variant_count < MAX_VARIANTS
+          ? '<button type="button" id="addVariant">+ Добавить вариант</button>'
+          : ''}
       </div>
       ${draft ? '<p class="mu draft-note">Черновик на этом устройстве — нажмите «Сохранить»</p>' : ''}
       <div class="tasks" id="tasks">
@@ -617,6 +621,27 @@ async function renderKey() {
       <button type="button" id="save" style="width:100%;margin-top:14px">Сохранить вариант ${variant}</button>
     </div>`;
     bindChrome(() => { S.view = 'work'; render(); });
+    const addVariant = document.getElementById('addVariant');
+    const saveButton = document.getElementById('save');
+    if (addVariant) addVariant.onclick = async () => {
+      const buttons = document.querySelectorAll('#tabs button, #save');
+      buttons.forEach((button) => { button.disabled = true; });
+      try {
+        const result = await api('/works/' + w.id + '/variants', {
+          method: 'POST',
+          body: JSON.stringify({ current_count: w.variant_count }),
+        });
+        if (!addVariant.isConnected) return;
+        w.variant_count = result.variant_count;
+        S.variant = variant = w.variant_count;
+        paint();
+        document.querySelector('#tasks input')?.focus();
+        toast(`Добавлен вариант ${variant}`);
+      } catch (e) {
+        buttons.forEach((button) => { button.disabled = false; });
+        toast(e.message);
+      }
+    };
     document.getElementById('tabs').onclick = (e) => {
       const b = e.target.closest('[data-v]');
       if (!b) return;
@@ -634,7 +659,9 @@ async function renderKey() {
     document.querySelectorAll('#tasks input').forEach((inp) => {
       inp.addEventListener('input', persistLocal);
     });
-    document.getElementById('save').onclick = async () => {
+    saveButton.onclick = async () => {
+      if (addVariant) addVariant.disabled = true;
+      const savedVariant = variant;
       const answers = {};
       document.querySelectorAll('#tasks input').forEach((inp) => {
         answers[inp.dataset.n] = inp.value;
@@ -645,11 +672,15 @@ async function renderKey() {
           body: JSON.stringify({ variant, answers }),
         });
         if (!data.keys) data.keys = {};
-        data.keys[variant] = answers;
-        clearDraft('key', S.workId, variant, null);
+        data.keys[savedVariant] = answers;
+        clearDraft('key', w.id, savedVariant, null);
+        if (!saveButton.isConnected) return;
         toast('Сохранено');
         paint();
-      } catch (e) { toast(e.message); }
+      } catch (e) {
+        if (addVariant) addVariant.disabled = false;
+        toast(e.message);
+      }
     };
   }
   paint();

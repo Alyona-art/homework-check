@@ -494,6 +494,26 @@ app.get('/api/works/:id', (req, res) => {
   res.json(out);
 });
 
+app.post('/api/works/:id/variants', teacherOnly, (req, res) => {
+  const work = getWork(req.params.id);
+  if (!work) return res.status(404).json({ error: 'Работа не найдена' });
+  if (work.variant_count >= MAX_VARIANTS) {
+    return res.status(400).json({ error: `Максимум вариантов: ${MAX_VARIANTS}` });
+  }
+  if (!Number.isInteger(req.body?.current_count)) {
+    return res.status(400).json({ error: 'Укажите текущее число вариантов' });
+  }
+  const updated = db.prepare(`
+    UPDATE works SET variant_count = variant_count + 1
+    WHERE id = ? AND variant_count = ? AND variant_count < ?
+    RETURNING variant_count
+  `).get(work.id, req.body.current_count, MAX_VARIANTS);
+  if (!updated) {
+    return res.status(409).json({ error: 'Число вариантов изменилось. Откройте работу заново.' });
+  }
+  res.json(updated);
+});
+
 app.put('/api/works/:id/keys', teacherOnly, (req, res) => {
   const work = getWork(req.params.id);
   if (!work) return res.status(404).json({ error: 'Работа не найдена' });

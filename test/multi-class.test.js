@@ -72,6 +72,7 @@ test('shared work assignments, submissions, results, and restart', async () => {
     await api('POST', '/works', teacher, { ...singleBody, variant_count: 31 }, 400);
     const single = (await api('POST', '/works', teacher, singleBody)).id;
     await api('PUT', `/works/${single}/keys`, teacher, { variant: 30, answers: { 1: '42' } });
+    await api('POST', `/works/${single}/variants`, teacher, { current_count: 30 }, 400);
     assert.deepEqual((await api('GET', `/works/${single}`, teacher)).classes.map((x) => x.id), [a]);
     await api('PUT', `/works/${single}/classes`, teacher, { class_ids: [a, c] });
     assert.deepEqual((await api('GET', `/works/${single}`, teacher)).classes.map((x) => x.id).sort(), [a, c]);
@@ -88,8 +89,16 @@ test('shared work assignments, submissions, results, and restart', async () => {
       { variant: 1, answers: { 1: 'да', 2: '7' } });
     await api('PUT', `/works/${work}/submit`, bobToken,
       { variant: 1, answers: { 1: 'нет', 2: '7' } });
+    const variantsUrl = `/works/${work}/variants`;
+    await api('POST', variantsUrl, aliceToken, { current_count: 1 }, 403);
+    assert.deepEqual(await api('POST', variantsUrl, teacher, { current_count: 1 }), { variant_count: 2 });
+    await api('POST', variantsUrl, teacher, { current_count: 1 }, 409);
+    const expanded = await api('GET', `/works/${work}`, teacher);
+    assert.deepEqual(expanded.keys, { 1: { 1: 'да', 2: '7' } });
+    assert.equal(expanded.work.variant_count, 2);
+    await api('PUT', `/works/${work}/keys`, teacher, { variant: 2, answers: { 1: '42' } });
     await api('PUT', `/works/${work}/submit`, aliceToken,
-      { variant: 1, answers: { 1: 'нет' } }, 409);
+      { variant: 2, answers: { 1: '42' } }, 409);
     let matrixA = await api('GET', `/works/${work}/matrix?class_id=${a}`, teacher);
     let matrixB = await api('GET', `/works/${work}/matrix?class_id=${b}`, teacher);
     assert.deepEqual(matrixA.columns.map((x) => x.child_id), [alice]);
@@ -104,6 +113,7 @@ test('shared work assignments, submissions, results, and restart', async () => {
 
     await api('PUT', `/works/${work}/classes`, teacher, { class_ids: [a, b, c] });
     assert.equal((await api('GET', '/works', carolToken)).some((x) => x.id === work), true);
+    assert.equal((await api('GET', `/works/${work}`, carolToken)).work.variant_count, 2);
     await api('PUT', `/works/${work}/classes`, teacher, { class_ids: [a, c] });
     assert.equal((await api('GET', '/works', bobToken)).some((x) => x.id === work), false);
     await api('GET', `/works/${work}/matrix?class_id=${b}`, teacher, undefined, 400);
@@ -123,12 +133,13 @@ test('shared work assignments, submissions, results, and restart', async () => {
       assert.equal(db.prepare('SELECT COUNT(*) AS n FROM work_classes WHERE work_id=?').get(work).n, 0);
       assert.equal(db.prepare('SELECT COUNT(*) AS n FROM submissions WHERE work_id=?').get(work).n, 2);
       assert.equal(db.prepare('SELECT COUNT(*) AS n FROM answers WHERE submission_id IN (SELECT id FROM submissions WHERE work_id=?)').get(work).n, 4);
-      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM keys WHERE work_id=?').get(work).n, 2);
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM keys WHERE work_id=?').get(work).n, 3);
       assert.equal(db.prepare('SELECT COUNT(*) AS n FROM work_classes WHERE work_id=?').get(single).n, 1);
       assert.ok(db.prepare("PRAGMA index_list('work_classes')").all().some((x) => x.origin === 'pk' && x.unique === 1));
       assert.throws(() => db.prepare('INSERT INTO work_classes(work_id,class_id) VALUES(?,?)').run(single, a));
     } finally { db.close(); }
     await start();
+    assert.equal((await api('GET', `/works/${work}`, teacher)).keys[2][1], '42');
     assert.equal((await api('GET', `/works/${work}`, teacher)).classes.length, 0);
     assert.equal((await api('GET', '/works', aliceToken)).some((x) => x.id === work), false);
     assert.deepEqual((await api('GET', `/works/${single}`, teacher)).classes.map((x) => x.id), [a]);

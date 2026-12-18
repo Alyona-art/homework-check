@@ -61,6 +61,8 @@ input,select{width:100%;padding:11px 12px;border:1px solid var(--bd);border-radi
 .tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
 .tabs button{background:#fff;color:var(--tx);border:1px solid var(--bd)}
 .tabs button.on{background:var(--g);color:#fff;border-color:var(--g)}
+.tabs #addVariant{align-self:center;min-height:32px;padding:4px 6px;background:transparent;border:0;color:var(--g);font-size:14px;font-weight:500}
+.tabs #addVariant:hover{text-decoration:underline}
 .var-pick{font-size:17px;padding:16px}
 .draft-note{margin:0 0 10px;color:var(--amb)}
 .banner{margin:0 0 12px;padding:12px 14px;border-radius:12px;font-size:14px;line-height:1.45}
