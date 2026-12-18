@@ -68,8 +68,10 @@ test('shared work assignments, submissions, results, and restart', async () => {
     const bobToken = await student(bob);
     const carolToken = await student(carol);
 
-    const single = (await api('POST', '/works', teacher,
-      { title: 'Один класс', date: '2026-11-23', task_count: 2, variant_count: 1, class_ids: [a] })).id;
+    const singleBody = { title: 'Один класс', date: '2026-11-23', task_count: 2, variant_count: 30, class_ids: [a] };
+    await api('POST', '/works', teacher, { ...singleBody, variant_count: 31 }, 400);
+    const single = (await api('POST', '/works', teacher, singleBody)).id;
+    await api('PUT', `/works/${single}/keys`, teacher, { variant: 30, answers: { 1: '42' } });
     assert.deepEqual((await api('GET', `/works/${single}`, teacher)).classes.map((x) => x.id), [a]);
     await api('PUT', `/works/${single}/classes`, teacher, { class_ids: [a, c] });
     assert.deepEqual((await api('GET', `/works/${single}`, teacher)).classes.map((x) => x.id).sort(), [a, c]);

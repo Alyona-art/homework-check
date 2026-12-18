@@ -15,6 +15,11 @@ button:disabled{opacity:.65;cursor:not-allowed}
 button.sec{background:#fff;color:var(--tx);border:1px solid var(--bd)}
 button.danger{background:#fff;color:var(--red);border:1px solid var(--bd)}
 button.ico{padding:8px;min-height:44px;min-width:44px}
+.sort-trigger{display:grid;place-items:center}
+.sort-options{position:absolute;inset:auto;margin:0;width:min(224px,100% - 24px);padding:5px;border:1px solid var(--bd);border-radius:14px;background:var(--card);box-shadow:0 6px 20px #0002}
+.sort-options button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:10px 12px;background:transparent;color:var(--tx);font-size:15px;font-weight:500;text-align:left}
+.sort-options button:hover{background:var(--bg)}
+.sort-options button[aria-pressed=true]{background:var(--g2);color:var(--g);font-weight:600}
 button.linkish{width:100%;margin-top:10px;background:transparent;color:var(--mu);border:0;font-weight:500}
 input,select{width:100%;padding:11px 12px;border:1px solid var(--bd);border-radius:10px;background:#fff;min-height:44px}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
@@ -60,8 +65,10 @@ input,select{width:100%;padding:11px 12px;border:1px solid var(--bd);border-radi
 .draft-note{margin:0 0 10px;color:var(--amb)}
 .banner{margin:0 0 12px;padding:12px 14px;border-radius:12px;font-size:14px;line-height:1.45}
 .banner.info{background:#e8f4ff;border:1px solid #b7d6f0;color:#1a4e75}
-.legend{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 12px;font-size:13px;color:var(--mu)}
-.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0 0 12px;font-size:13px;color:var(--mu)}
+.legend>span{display:inline-flex;align-items:center;gap:6px}
+.sort-control{display:flex;align-items:center;gap:8px;margin-left:auto}
+.sort-control label{cursor:pointer;color:var(--tx);font-size:14px}
 .swatch{width:14px;height:14px;border-radius:4px;display:inline-block}
 .swatch.match{background:var(--ok2);border:1px solid #a8d4c0}
 .swatch.mismatch{background:#fdecea;border:1px solid #e8b4ae}

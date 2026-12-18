@@ -14,6 +14,16 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const db = new DatabaseSync(path.join(DATA_DIR, 'homework.db'));
+const MAX_VARIANTS = 30;
+const workColumns = `
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL,
+  date TEXT NOT NULL,
+  task_count INTEGER NOT NULL CHECK(task_count >= 1 AND task_count <= 50),
+  variant_count INTEGER NOT NULL DEFAULT 2 CHECK(variant_count >= 1 AND variant_count <= ${MAX_VARIANTS}),
+  grades_entered INTEGER NOT NULL DEFAULT 0 CHECK(grades_entered IN (0, 1)),
+  created_by TEXT,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP`;
 db.exec('PRAGMA journal_mode = WAL');
 db.exec('PRAGMA foreign_keys = ON');
 db.exec(`
@@ -27,15 +37,7 @@ CREATE TABLE IF NOT EXISTS children(
   name TEXT NOT NULL COLLATE NOCASE,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(class_id, name COLLATE NOCASE));
-CREATE TABLE IF NOT EXISTS works(
-  id INTEGER PRIMARY KEY,
-  title TEXT NOT NULL,
-  date TEXT NOT NULL,
-  task_count INTEGER NOT NULL CHECK(task_count >= 1 AND task_count <= 50),
-  variant_count INTEGER NOT NULL DEFAULT 2 CHECK(variant_count >= 1 AND variant_count <= 10),
-  grades_entered INTEGER NOT NULL DEFAULT 0 CHECK(grades_entered IN (0, 1)),
-  created_by TEXT,
-  created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS works(${workColumns});
 CREATE TABLE IF NOT EXISTS work_classes(
   work_id INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
   class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
@@ -64,6 +66,27 @@ CREATE TABLE IF NOT EXISTS answers(
   const workCols = db.prepare('PRAGMA table_info(works)').all();
   if (!workCols.some((c) => c.name === 'grades_entered')) {
     db.exec('ALTER TABLE works ADD COLUMN grades_entered INTEGER NOT NULL DEFAULT 0 CHECK(grades_entered IN (0, 1))');
+  }
+  const workSchema = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='works'").get();
+  if (/variant_count\s*<=\s*10\b/i.test(workSchema.sql)) {
+    // SQLite требует пересоздать таблицу для изменения CHECK. Не запускаем каскадное удаление.
+    db.exec('PRAGMA foreign_keys = OFF');
+    try {
+      withTx(() => {
+        db.exec(`
+          CREATE TABLE works_new(${workColumns});
+          INSERT INTO works_new(id,title,date,task_count,variant_count,grades_entered,created_by,created_at)
+            SELECT id,title,date,task_count,variant_count,grades_entered,created_by,created_at FROM works;
+          DROP TABLE works;
+          ALTER TABLE works_new RENAME TO works;
+        `);
+        if (db.prepare('PRAGMA foreign_key_check').get()) {
+          throw new Error('Нарушены связи при обновлении таблицы работ');
+        }
+      });
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON');
+    }
   }
   const childCols = db.prepare('PRAGMA table_info(children)').all();
   const hasClassId = childCols.some((c) => c.name === 'class_id');
@@ -374,7 +397,7 @@ app.post('/api/works', teacherOnly, (req, res) => {
   const title = clean(req.body?.title);
   const date = validDate(req.body?.date) ? req.body.date : '';
   const taskCount = parseInt(req.body?.task_count, 10);
-  const variantCount = parseInt(req.body?.variant_count ?? 2, 10);
+  const variantCount = Number(req.body?.variant_count ?? 2);
   let classIds = req.body?.class_ids;
   if (!Array.isArray(classIds)) classIds = req.body?.class_id != null ? [req.body.class_id] : [];
   classIds = [...new Set(classIds.map((x) => parseInt(x, 10)).filter((n) => Number.isFinite(n)))];
@@ -383,8 +406,8 @@ app.post('/api/works', teacherOnly, (req, res) => {
   if (!Number.isFinite(taskCount) || taskCount < 1 || taskCount > 50) {
     return res.status(400).json({ error: 'Число заданий: 1–50' });
   }
-  if (!Number.isFinite(variantCount) || variantCount < 1 || variantCount > 10) {
-    return res.status(400).json({ error: 'Число вариантов: 1–10' });
+  if (!Number.isInteger(variantCount) || variantCount < 1 || variantCount > MAX_VARIANTS) {
+    return res.status(400).json({ error: `Число вариантов: 1–${MAX_VARIANTS}` });
   }
   if (!classIds.length) return res.status(400).json({ error: 'Выберите класс' });
   for (const id of classIds) {
@@ -603,7 +626,7 @@ app.get('/api/works/:id/matrix', teacherOnly, (req, res) => {
   }
 
   const subs = db.prepare(
-    'SELECT id, child_id, variant FROM submissions WHERE work_id=? AND submitted_at IS NOT NULL'
+    'SELECT id, child_id, variant, submitted_at FROM submissions WHERE work_id=? AND submitted_at IS NOT NULL'
   ).all(work.id);
   const subByChild = Object.fromEntries(subs.map((s) => [s.child_id, s]));
   const ansBySub = {};
@@ -619,7 +642,7 @@ app.get('/api/works/:id/matrix', teacherOnly, (req, res) => {
   const columns = children.map((ch) => {
     const sub = subByChild[ch.id];
     if (!sub) {
-      return { child_id: ch.id, name: ch.name, variant: null, submitted: false, cells: null };
+      return { child_id: ch.id, name: ch.name, variant: null, submitted: false, submitted_at: null, cells: null };
     }
     const ans = ansBySub[sub.id] || {};
     const key = keys[sub.variant] || {};
@@ -644,7 +667,7 @@ app.get('/api/works/:id/matrix', teacherOnly, (req, res) => {
         key: keyA,
       });
     }
-    return { child_id: ch.id, name: ch.name, variant: sub.variant, submitted: true, cells };
+    return { child_id: ch.id, name: ch.name, variant: sub.variant, submitted: true, submitted_at: sub.submitted_at, cells };
   });
 
   res.json({ work, classes, selected_class_id: selectedClassId, columns });

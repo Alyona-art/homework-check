@@ -15,7 +15,7 @@ const fmtDate = (iso) => {
 const S = {
   token: null, role: null, name: null, childId: null, classId: null,
   portal: null, view: 'home', workId: null, classViewId: null, variant: 1,
-  matrixClassId: null,
+  matrixClassId: null, matrixSort: 'name',
 };
 try { Object.assign(S, JSON.parse(localStorage.getItem('hw') || '{}')); } catch {}
 
@@ -303,7 +303,7 @@ async function renderTeacherHome() {
       <div class="row" style="margin-top:8px">
         <div><label class="lbl">Дата</label><input id="date" type="date" value="${todayStr()}"></div>
         <div><label class="lbl">Заданий</label><input id="tasks" type="number" min="1" max="50" value="19"></div>
-        <div><label class="lbl">Вариантов</label><input id="vars" type="number" min="1" max="10" value="2"></div>
+        <div><label class="lbl">Вариантов</label><input id="vars" type="number" min="1" max="30" value="2"></div>
       </div>
       <label class="lbl" style="margin-top:8px">Классы</label>
       ${classes.length
@@ -492,6 +492,7 @@ async function renderTeacherWork() {
   document.getElementById('toKey').onclick = () => { S.view = 'key'; render(); };
   document.getElementById('toMatrix').onclick = () => {
     S.matrixClassId = null;
+    S.matrixSort = 'name';
     S.view = 'matrix';
     render();
   };
@@ -872,8 +873,27 @@ function downloadMatrixExcel(w, classResults, allClasses = false) {
 async function renderMatrix() {
   const data = await api('/works/' + S.workId + '/matrix' +
     (S.matrixClassId == null ? '' : '?class_id=' + S.matrixClassId));
+  paintMatrix(data);
+}
+
+function sortedColumns(columns, order) {
+  const names = new Intl.Collator('ru', { sensitivity: 'accent' });
+  return [...columns].sort((a, b) => {
+    if (order === 'time') {
+      if (a.submitted !== b.submitted) return a.submitted ? -1 : 1;
+      if (a.submitted) {
+        const difference = Date.parse(a.submitted_at) - Date.parse(b.submitted_at);
+        if (difference) return difference;
+      }
+    }
+    return names.compare(a.name, b.name) || a.child_id - b.child_id;
+  });
+}
+
+function paintMatrix(data) {
   const w = data.work;
-  const cols = data.columns;
+  const order = S.matrixSort;
+  const cols = sortedColumns(data.columns, order);
   S.matrixClassId = data.selected_class_id;
   const activeClass = data.classes.find((c) => c.id === data.selected_class_id);
   const { perChild, perTask } = matrixTotals(w, cols);
@@ -901,20 +921,40 @@ async function renderMatrix() {
   }
   body += `<td class="tot"></td></tr>`;
 
+  const sortOptions = { name: 'По алфавиту', time: 'По времени сдачи' };
+  const sortLabel = 'Сортировка учеников: ' + sortOptions[order];
+  const sortAction = activeClass ? `
+    <div class="sort-control">
+    <label for="matrixSort">${sortOptions[order]}</label>
+    <button type="button" class="sec ico sort-trigger" id="matrixSort" popovertarget="sortOptions"
+      title="${sortLabel}" aria-label="${sortLabel}">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 5h12M3 12h8M3 19h4M18 9v11m-4-4 4 4 4-4"/>
+      </svg>
+    </button>
+    <div popover="auto" id="sortOptions" class="sort-options" role="group" aria-label="Сортировка учеников">
+      ${Object.entries(sortOptions).map(([value, label]) => `
+        <button type="button" value="${value}" aria-pressed="${value === order}">
+          ${label}<span aria-hidden="true">${value === order ? '✓' : ''}</span>
+        </button>`).join('')}
+    </div>
+    </div>` : '';
   $app.innerHTML = `<div class="wrap">${topbar('Результаты: ' + w.title, true)}
     ${data.classes.length > 1 ? `<div class="tabs" id="classTabs" role="tablist" aria-label="Класс">
       ${data.classes.map((c) => `<button type="button" role="tab" data-class-id="${c.id}"
         aria-selected="${c.id === data.selected_class_id}" class="${c.id === data.selected_class_id ? 'on' : ''}">${esc(c.name)}</button>`).join('')}
     </div>` : ''}
+    ${!activeClass ? '<div class="empty">Работа не назначена ни одному классу</div>' : `
+    <button type="button" class="sec" id="xls" style="width:100%;margin-bottom:10px">Скачать Excel</button>
+    ${data.classes.length > 1 ? '<button type="button" class="sec" id="xlsAll" style="width:100%;margin-bottom:10px">Скачать все классы</button>' : ''}
     <div class="legend">
       <span><i class="swatch match"></i> совпало</span>
       <span><i class="swatch mismatch"></i> не совпало</span>
       <span><i class="swatch missed"></i> не делал</span>
       <span><i class="swatch blank"></i> не сдавал</span>
+      ${sortAction}
     </div>
-    ${!activeClass ? '<div class="empty">Работа не назначена ни одному классу</div>' : `
-    <button type="button" class="sec" id="xls" style="width:100%;margin-bottom:10px">Скачать Excel</button>
-    ${data.classes.length > 1 ? '<button type="button" class="sec" id="xlsAll" style="width:100%;margin-bottom:10px">Скачать все классы</button>' : ''}
     ${!cols.length ? '<div class="empty">В этом классе нет учеников</div>' : `
     <div class="matrix-wrap">
       <table class="matrix">
@@ -929,6 +969,26 @@ async function renderMatrix() {
     </div>`}`}
   </div>`;
   bindChrome(() => { S.view = 'work'; render(); });
+  const sort = document.getElementById('matrixSort');
+  const options = document.getElementById('sortOptions');
+  if (options) {
+    options.addEventListener('beforetoggle', (e) => {
+      if (e.newState !== 'open') return;
+      const rect = sort.getBoundingClientRect();
+      options.style.top = (window.scrollY + rect.bottom + 6) + 'px';
+      options.style.left = Math.max(12, rect.right - 224) + 'px';
+    });
+    options.onclick = (e) => {
+      const button = e.target.closest('button');
+      if (!button) return;
+      options.hidePopover();
+      if (button.value !== order) {
+        S.matrixSort = button.value;
+        paintMatrix(data);
+      }
+      document.getElementById('matrixSort').focus({ preventScroll: true });
+    };
+  }
   const classTabs = document.getElementById('classTabs');
   if (classTabs) classTabs.onclick = (e) => {
     const tab = e.target.closest('[data-class-id]');
@@ -949,7 +1009,7 @@ async function renderMatrix() {
       const results = await Promise.all(data.classes.map(async (c) => ({
         className: c.name,
         columns: c.id === data.selected_class_id ? cols :
-          (await api('/works/' + S.workId + '/matrix?class_id=' + c.id)).columns,
+          sortedColumns((await api('/works/' + w.id + '/matrix?class_id=' + c.id)).columns, order),
       })));
       downloadMatrixExcel(w, results, true);
       toast('Файл скачан');
